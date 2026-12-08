@@ -71,7 +71,7 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 - `Tokenizer.java` — BPE（最小可用实现）
 - 测试：层数可堆叠、生成确定性（同 seed 同输出）、config 解析
 
-### Phase 5 · deepseek-train：训练脚手架
+### Phase 5 · deepseek-train：训练脚手架 ✅ 已完成
 - `AdamW.java` — 解耦权重衰减
 - `AuxLossFreeBalancer` 复用 Phase 3
 - `GRPO.java` — DeepSeek-R1 的强化学习（组相对策略优化）
@@ -107,13 +107,13 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 
 | 项 | 值 |
 |---|---|
-| **NEXT** | `Phase 5` |
-| **当前 commit** | `1c22949` (Phase 4) |
-| **已完成 Phase** | Phase 0, 1, 2, 3, 4 |
+| **NEXT** | `Phase 6` |
+| **当前 commit** | `8d4838d` (Phase 5) |
+| **已完成 Phase** | Phase 0, 1, 2, 3, 4, 5 |
 | **阻塞** | 无 |
 | **GitHub** | https://github.com/flyfire1987/java-harness |
 | **推送通道** | `git push` 在本机会超时挂起，**必须用** `python3 scripts/push_via_api.py` |
-| **测试现状** | core 26 + attention 14 + moe 24 + model 31 + harness 11 = **106 全绿** |
+| **测试现状** | core 26 + attention 14 + moe 24 + model 31 + train 27 + harness 11 = **133 全绿** |
 
 ### 已完成里程碑
 
@@ -126,6 +126,8 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 - Phase 4 关键验证：**前向是纯函数**（同输入两次前向 logits 完全一致）、**增量解码 == 全量解码**（逐位置一致）、**生成确定性**（同 seed 同输出）、**config 解析**（官方字段全对）、**分词器 encode/decode 往返**
 - 顺手修掉的真实 bug：`sliceHeads` 漏了头内偏移；`Tensor.ones/of` 缺重载；模块 pom 依赖被模板函数吞掉
 - Phase 4 抓到的真 bug：**MoE 前向偷偷更新均衡偏置**（导致贪心解码不确定 + 增量≠全量，已拆成 `forward(x, updateBias)`）；**BPE 合并顺序错了**（应为 rank 最小优先，不是最靠左）；**合并 token 解不回原文**（需沿合并规则递归展开字节）；**BPE 训练没在语料上应用合并**（永远学不到多字节 token）
+- **Phase 5** — deepseek-train：`AdamW`（解耦权重衰减，衰减不进 `1/√v̂`）/ `Schedule`（warmup + cosine）/ `GRPO`（组内优势归一化 + PPO clipped surrogate + k3 KL 估计）/ `SFTData`（多轮对话展平 + loss mask，只在 assistant 段计损失）/ `AuxLossFreeBalancer`（训练侧均衡偏置更新）
+- Phase 5 关键验证：**AdamW 在二次目标上收敛**、**解耦衰减与梯度尺度无关**（零梯度下按固定比例收缩）、**偏差修正后第一步 ≈ lr·sign(g)**、**LR 曲线 warmup 线性升 + 之后单调降到 lrMin**、**GRPO 优势零均值单位方差**（奖励全相同时全 0 → 无梯度信号）、**clipFraction 正确**、**KL 用 k3 且是组内平均**、**SFT 掩码只覆盖 assistant + EOS**、**均衡偏置只影响「选谁」不影响「权重多少」**
 
 ### 踩坑记录
 
@@ -142,6 +144,10 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 - **合并出来的 token 要沿合并规则递归展开回字节**才能解码，否则 encode/decode 不可逆
 - **BPE 训练必须在语料上应用合并**——只统计不应用，第二轮统计的还是原始字节对，永远学不到多字节 token
 - **均衡收敛类测试不能用随机输入**——`sum(x)` 符号随机翻转会让「专家优势方向」随机变，多轮负载正负相抵，看起来像 bias 不收敛（是测试设计问题不是实现问题）→ 用 `Tensor.ones()` 固定符号
+- **`Tensor.of(float[], dims)` 不复制底层数组**——它只包一层。想对比「Tensor 版 vs 数组版」时两边共用同一块内存，第二次 `step` 改的就是同一份数据，断言失去意义 → 测试里各给一份数组
+- **cosine LR 曲线的「终点」语义要对齐 HF**——HF 的 `get_cosine_schedule_with_warmup` 覆盖 `step 0..N-1`，**精确的 `lr_min` 在 `step == N` 才取到**；写 `assertEquals(lrMin, curve[N-1])` 会差一点点
+- **GRPO 的 KL 是组内平均不是单条值**——测试里最容易把期望写成「单条 KL」
+- **标准差用总体标准差**（除以 G 而不是 G−1）——整组是一个样本，不是在估计更大总体的方差；全部奖励相同时用 `(std + eps)` 避免 0/0
 
 ### 续跑流程
 1. 读本文件「进度状态」→ 拿到 `NEXT`

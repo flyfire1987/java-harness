@@ -2,8 +2,8 @@
   "project": "deepseek-java",
   "repo": "/root/.openclaw/workspace/java-harness",
   "remote": "https://github.com/flyfire1987/java-harness.git",
-  "next_phase": "Phase 5",
-  "phase_index": 5,
+  "next_phase": "Phase 6",
+  "phase_index": 6,
   "total_phases": 8,
   "status": "in_progress",
   "completed_phases": [
@@ -11,20 +11,23 @@
     1,
     2,
     3,
-    4
+    4,
+    5
   ],
   "tests": {
     "core": 26,
     "attention": 14,
     "moe": 24,
     "model": 31,
+    "train": 27,
     "harness": 11,
-    "total": 106
+    "total": 133
   },
   "push_command": "python3 scripts/push_via_api.py",
-  "updated": "2026-12-09T05:40:00+08:00",
+  "updated": "2026-12-09T06:10:00+08:00",
   "docs": [
     "docs/phase3-moe.md",
-    "docs/phase4-model.md"
+    "docs/phase4-model.md",
+    "docs/phase5-train.md"
   ]
 }
