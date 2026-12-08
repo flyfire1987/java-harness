@@ -1,0 +1,133 @@
+# DeepSeek-V3 Java 复刻 · 执行计划
+
+> 本文件是**断点续跑的唯一事实来源**。每次续跑先读本文件的「进度状态」，从 `NEXT` 指针继续。
+> 每次完成一个 Phase，立即更新「进度状态」并 `git commit`。
+
+- 仓库：`/root/.openclaw/workspace/java-harness`
+- 远端：`https://github.com/flyfire1987/java-harness.git`
+- 许可证：MIT
+- 目标读者：Java 工程师，想读懂 DeepSeek-V3 架构但不想读 Python/PyTorch
+
+---
+
+## 设计原则
+
+1. **零第三方运行时依赖**（core/attention/moe/model 全部只依赖 JDK 17）。测试用 JUnit 5。
+2. **纯 Java 实现数学**。张量是 `float[]`，形状显式传递，不用自动微分引擎。
+3. **每个类都能独立跑测试**。不追求端到端训练，追求**架构忠实 + 可读**。
+4. **文档与代码同源**。每个 Phase 产出一篇 `docs/` 笔记，中文。
+5. **单次提交只做一个 Phase**，保持历史干净、可回滚。
+
+---
+
+## Phase 顺序（严格按此顺序，不得跳序）
+
+### Phase 0 · 骨架与规范 ✅ 已完成
+- [x] 多模块 Maven 骨架（parent + 6 modules）
+- [x] `pom.xml` 钉 `maven-compiler-plugin 3.13.0` + `release 17` + `surefire 3.5.2`
+- [x] 目录：`modules/` `docs/` `scripts/`
+- [x] 保留原 agent-harness 代码
+
+### Phase 1 · deepseek-core：张量与基础算子
+目标：把「矩阵乘法」这件事在 Java 里做对、做快、可测。
+- `Tensor.java` — float[] 扁平存储 + shape + stride，view/reshape/transpose/slice
+- `Shape.java` — 形状校验、广播规则
+- `MatMul.java` — 分块 GEMM（cache-friendly i-k-j 顺序），支持 float/double
+- `Ops.java` — add/sub/mul/div/neg/abs/sqrt/rsqrt/exp/log/sigmoid/tanh/relu/gelu(silu)/softmax
+- `Layernorm.java` / `RMSNorm.java` — 均值方差归一化
+- `Embedding.java` — token embedding + 位置 embedding
+- `RotaryEmbedding.java` — RoPE（预计算 cos/sin 表，支持 `position_interleaved`）
+- `Linear.java` — 线性层（含 bias 可选）
+- `Cache.java` — KV cache 容器
+- 测试：形状广播、RoPE 旋转不变量、softmax 和为 1、GEMM 与朴素实现一致
+
+### Phase 2 · deepseek-attention：MLA（多头潜在注意力）
+DeepSeek-V3 的核心创新，**整个项目的重点**。
+- `LatentAttention.java` — MLA 主结构
+- 关键部件：
+  - `qLo`/`qRope` 分离（**decoupled RoPE**）：`q = W_q` → `qLo`(压缩潜在) + `qRope`(RoPE 专用)
+  - `kvDown` → `kv`(潜在缓存) + `kRope`；**只缓存 latent + rope_k，缓存量降 ~90%**
+  - `kvUp` 上投影还原 per-head 的 K/V
+  - **Absorb 技巧**：推理时把 `kvUp` 融进 `qLo`/`o_proj`，省掉上投影
+- `AttentionMask.java` — 因果 mask + padding mask
+- `InferenceCache.java` — 增量推理 KV cache
+- 测试：因果性（改未来 token 不影响过去输出）、RoPE 解耦正确性、cache 增量与全量结果一致
+
+### Phase 3 · deepseek-moe：细粒度 MoE
+- `Expert.java` — 单专家（SwiGLU FFN）
+- `MoE.java` — 路由 + top-k 专家 + shared expert
+- `Router.java` — 门控打分 + top-k 选择
+- `LoadBalancer.java` — **auxiliary-loss-free** 均衡（DeepSeek-V3 的关键技巧）
+  - `bias` 向量按专家负载动态调整，不加 aux loss 也能均衡
+- `SwiGLU.java` — SwiGLU 前馈
+- 测试：路由确定性、负载均衡收敛、shared expert 恒定参与
+
+### Phase 4 · deepseek-model：完整解码器
+- `DecoderLayer.java` — attention + MoE/FFN + 残差 + RMSNorm
+- `Transformer.java` — embedding + N 层 + final norm
+- `Config.java` — DeepSeek-V3 超参（从 HF `config.json` 对齐）
+- `MultiTokenPrediction.java` — **MTP 模块**（V3 的深度优化）
+- `Generator.java` — 自回归生成循环，支持 temperature/top-p/top-k/repetition penalty
+- `Tokenizer.java` — BPE（最小可用实现）
+- 测试：层数可堆叠、生成确定性（同 seed 同输出）、config 解析
+
+### Phase 5 · deepseek-train：训练脚手架
+- `AdamW.java` — 解耦权重衰减
+- `AuxLossFreeBalancer` 复用 Phase 3
+- `GRPO.java` — DeepSeek-R1 的强化学习（组相对策略优化）
+- `SFTData.java` — 监督微调数据接口
+- `Schedule.java` — 学习率 warmup + cosine 衰减
+- 测试：AdamW 收敛、LR schedule 形状、GRPO 优势归一化
+
+### Phase 6 · 文档与示例
+- `README.md` — 项目首页（架构图 + 快速开始 + 模块索引 + 学习路径）
+- `docs/01-architecture.md` — 整体架构 + 与 PyTorch 实现的对照
+- `docs/02-mla.md` — MLA 详解（含公式与图）
+- `docs/03-moe.md` — MoE 与无辅助损失均衡
+- `docs/04-mtp.md` — MTP
+- `docs/05-grpo.md` — GRPO
+- `docs/06-from-pytorch.md` — **给 Java 工程师的迁移指南**（重点）
+- `docs/07-harness.md` — agent harness 手册（原 README 迁入）
+- `examples/` — 可直接 `java` 跑的小例子
+
+### Phase 7 · 工程化
+- `.github/workflows/ci.yml` — JDK 17 矩阵 + `mvn -B verify`
+- `.github/ISSUE_TEMPLATE/` `CONTRIBUTING.md` `LICENSE` `CODE_OF_CONDUCT.md`
+- `scripts/verify.sh` — 一键全量验证
+
+### Phase 8 · 门户与发布
+- `english-quiz/templates/portal.html` 「学习」tab 新增「DeepSeek Java」卡片 → 跳 GitHub 仓库
+- 重启 english-quiz，浏览器验收（桌面 + 390px 移动端无溢出）
+- 推送 GitHub，远端 SHA 与本地逐字节核对
+- `memory/` 写归档
+
+---
+
+## 进度状态（续跑看这里）
+
+| 项 | 值 |
+|---|---|
+| **NEXT** | `Phase 1` |
+| **当前 commit** | `（待提交）` |
+| **已完成 Phase** | Phase 0 |
+| **阻塞** | 无 |
+
+### 续跑流程
+1. 读本文件「进度状态」→ 拿到 `NEXT`
+2. `cd /root/.openclaw/workspace/java-harness && git status && git log --oneline -3`
+3. 实现 `NEXT` 指定的 Phase
+4. `mvn -B verify` 必须全绿
+5. 更新本文件「进度状态」→ `NEXT` 前进一格
+6. `git commit` + `git push`
+7. 更新门户入口（如 Phase 8 已做则跳过）
+
+### 额度耗尽处理
+- 触发特征：模型调用返回 quota / rate limit 错误
+- 动作：**立即停止**，把 `NEXT` 和当前进度写进本文件，`git commit`（不 push 也行，但尽量 push）
+- 不做任何猜测性提交，不留半成品
+- 由定时任务 `deepseek-java-continue` 在额度恢复后续跑
+
+### 定时任务约束
+- 频率：每小时一次
+- **跳过 00:00-05:00**（有例行任务）
+- 判定：读本文件「进度状态」，若 `NEXT` 为 `DONE` 则不做事
