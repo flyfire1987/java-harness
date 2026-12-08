@@ -107,19 +107,21 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 
 | 项 | 值 |
 |---|---|
-| **NEXT** | `Phase 3` |
+| **NEXT** | `Phase 4` |
 | **当前 commit** | `（本次提交后回填）` |
-| **已完成 Phase** | Phase 0, 1, 2 |
+| **已完成 Phase** | Phase 0, 1, 2, 3 |
 | **阻塞** | 无 |
 | **GitHub** | https://github.com/flyfire1987/java-harness |
 | **推送通道** | `git push` 在本机会超时挂起，**必须用** `python3 scripts/push_via_api.py` |
-| **测试现状** | core 26 + attention 14 + harness 11 = 51 全绿 |
+| **测试现状** | core 26 + attention 14 + moe 24 + harness 11 = **75 全绿** |
 
 ### 已完成里程碑
 
 - **Phase 1** — deepseek-core：`Tensor` / `Shape` / `MatMul`(朴素+分块+批量) / `Ops`(广播+softmax+layernorm+silu+gelu) / `RMSNorm` / `RotaryEmbedding` / `Linear` / `Embedding` / `KvCache`
 - **Phase 2** — deepseek-attention：`MlaConfig`（对齐官方 config.json）/ `MlaCache`（只存 latent+ropeK）/ `LatentAttention`（decoupled RoPE、因果 mask、增量推理、Absorb 模式）
 - 关键验证：**因果性**（改未来 token 不影响过去输出）、**增量缓存 == 全量计算**、**MLA 缓存 576 vs MHA 32768（约 57 倍压缩）**
+- **Phase 3** — deepseek-moe：`MoeConfig`（V3 官方超参，零分配）/ `SwiGLU` / `Expert` / `Router`（点积门控 + softmax + top-k）/ `LoadBalancer`（无辅助损失均衡）/ `MoE`（路由 + 加权 + 共享专家）
+- Phase 3 关键验证：**bias 只影响「选谁」不影响「权重多少」**（不改模型数值行为）、**均衡偏置多轮收敛**、**每 token 恰好激活 k 个专家**、**共享专家恒定参与**
 - 顺手修掉的真实 bug：`sliceHeads` 漏了头内偏移；`Tensor.ones/of` 缺重载；模块 pom 依赖被模板函数吞掉
 
 ### 踩坑记录
@@ -128,6 +130,11 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 - **空仓库不能用 Git Data API**（返回 409 Git Repository is empty），必须先用 Contents API 写一个文件把仓库点亮
 - **模块 pom 的依赖别用模板函数生成**——参数会被静默吞掉，编译期才发现
 - **`pkill -f` / `pgrep -f` 会匹配到执行命令的 shell 自身**，导致自杀式 SIGTERM → 一律用精确 PID
+- **API 推送产生的 commit SHA 与本地 git commit SHA 不同**（API 自己创建 commit 对象）→ 两边历史会分叉，这是正常的；判断同步状态要看**远端 tree 的 blob SHA**，不是 commit SHA
+- **全量重推大仓库会被 GitHub 边缘节点拒**（HTTP 400 Bad request 返 HTML 而非 JSON）→ push 脚本必须走增量模式，先比对远端 tree 的 blob SHA 只推变更文件（english-quiz 有 442 文件 + 4.2MB 词库，全量必挂）
+- **配置类绝不能分配权重**——`MoE.deepseekV3()` 会 new 出 256 专家 × 3 投影 × 7168 × 2048 ≈ **45 GB**，surefire 直接报 `Java heap space`。必须像 `MlaConfig` 那样把超参独立成零分配的 `MoeConfig`，测试只校验配置、绝不实例化权重
+- **测试里的 `Tensor.get(i)` 对 2 维张量必须给满维度索引**（`get(row, col)`），只给一个索引会抛「索引维度不匹配」→ 比较元素统一用 `data()[i]`
+- **均衡收敛类测试不能用随机输入**——`sum(x)` 符号随机翻转会让「专家优势方向」随机变，多轮负载正负相抵，看起来像 bias 不收敛（是测试设计问题不是实现问题）→ 用 `Tensor.ones()` 固定符号
 
 ### 续跑流程
 1. 读本文件「进度状态」→ 拿到 `NEXT`
