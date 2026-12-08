@@ -138,6 +138,19 @@ public final class MoE {
      * @return 输出形状与输入相同
      */
     public Tensor forward(Tensor x) {
+        return forward(x, true);
+    }
+
+    /**
+     * 前向。
+     *
+     * @param x          输入，最后一维必须是 {@link #dim()}
+     * @param updateBias 是否在本次前向后更新负载均衡偏置。
+     *                   <b>推理时应传 false</b>——官方实现在训练循环里更新偏置，
+     *                   前向本身不改状态，这样模型才是纯函数（同样输入必得同样输出）。
+     * @return 输出形状与输入相同
+     */
+    public Tensor forward(Tensor x, boolean updateBias) {
         int d = x.dim(x.rank() - 1);
         if (d != dim) {
             throw new IllegalArgumentException("输入维度应为 " + dim + " 实际 " + d);
@@ -201,7 +214,9 @@ public final class MoE {
 
         // 4. 统计负载并更新均衡偏置
         lastLoad = LoadBalancer.countLoad(nExperts, sel);
-        balancer.update(lastLoad);
+        if (updateBias) {
+            balancer.update(lastLoad);
+        }
 
         return new Tensor(acc, x.shape());
     }

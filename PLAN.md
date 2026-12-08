@@ -62,7 +62,7 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 - `SwiGLU.java` — SwiGLU 前馈
 - 测试：路由确定性、负载均衡收敛、shared expert 恒定参与
 
-### Phase 4 · deepseek-model：完整解码器
+### Phase 4 · deepseek-model：完整解码器 ✅ 已完成
 - `DecoderLayer.java` — attention + MoE/FFN + 残差 + RMSNorm
 - `Transformer.java` — embedding + N 层 + final norm
 - `Config.java` — DeepSeek-V3 超参（从 HF `config.json` 对齐）
@@ -107,13 +107,13 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 
 | 项 | 值 |
 |---|---|
-| **NEXT** | `Phase 4` |
+| **NEXT** | `Phase 5` |
 | **当前 commit** | `（本次提交后回填）` |
-| **已完成 Phase** | Phase 0, 1, 2, 3 |
+| **已完成 Phase** | Phase 0, 1, 2, 3, 4 |
 | **阻塞** | 无 |
 | **GitHub** | https://github.com/flyfire1987/java-harness |
 | **推送通道** | `git push` 在本机会超时挂起，**必须用** `python3 scripts/push_via_api.py` |
-| **测试现状** | core 26 + attention 14 + moe 24 + harness 11 = **75 全绿** |
+| **测试现状** | core 26 + attention 14 + moe 24 + model 31 + harness 11 = **106 全绿** |
 
 ### 已完成里程碑
 
@@ -122,7 +122,10 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 - 关键验证：**因果性**（改未来 token 不影响过去输出）、**增量缓存 == 全量计算**、**MLA 缓存 576 vs MHA 32768（约 57 倍压缩）**
 - **Phase 3** — deepseek-moe：`MoeConfig`（V3 官方超参，零分配）/ `SwiGLU` / `Expert` / `Router`（点积门控 + softmax + top-k）/ `LoadBalancer`（无辅助损失均衡）/ `MoE`（路由 + 加权 + 共享专家）
 - Phase 3 关键验证：**bias 只影响「选谁」不影响「权重多少」**（不改模型数值行为）、**均衡偏置多轮收敛**、**每 token 恰好激活 k 个专家**、**共享专家恒定参与**
+- **Phase 4** — deepseek-model：`Config`（对齐官方 config.json + 自带零依赖 JSON 解析器）/ `DecoderLayer`（pre-norm 残差）/ `Transformer`（embedding + N 层 + final norm + lm_head）/ `MultiTokenPrediction`（MTP 两步预测）/ `Generator`（temperature/top-p/top-k/repetition penalty）/ `Tokenizer`（byte-level BPE）
+- Phase 4 关键验证：**前向是纯函数**（同输入两次前向 logits 完全一致）、**增量解码 == 全量解码**（逐位置一致）、**生成确定性**（同 seed 同输出）、**config 解析**（官方字段全对）、**分词器 encode/decode 往返**
 - 顺手修掉的真实 bug：`sliceHeads` 漏了头内偏移；`Tensor.ones/of` 缺重载；模块 pom 依赖被模板函数吞掉
+- Phase 4 抓到的真 bug：**MoE 前向偷偷更新均衡偏置**（导致贪心解码不确定 + 增量≠全量，已拆成 `forward(x, updateBias)`）；**BPE 合并顺序错了**（应为 rank 最小优先，不是最靠左）；**合并 token 解不回原文**（需沿合并规则递归展开字节）；**BPE 训练没在语料上应用合并**（永远学不到多字节 token）
 
 ### 踩坑记录
 
@@ -134,6 +137,10 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 - **全量重推大仓库会被 GitHub 边缘节点拒**（HTTP 400 Bad request 返 HTML 而非 JSON）→ push 脚本必须走增量模式，先比对远端 tree 的 blob SHA 只推变更文件（english-quiz 有 442 文件 + 4.2MB 词库，全量必挂）
 - **配置类绝不能分配权重**——`MoE.deepseekV3()` 会 new 出 256 专家 × 3 投影 × 7168 × 2048 ≈ **45 GB**，surefire 直接报 `Java heap space`。必须像 `MlaConfig` 那样把超参独立成零分配的 `MoeConfig`，测试只校验配置、绝不实例化权重
 - **测试里的 `Tensor.get(i)` 对 2 维张量必须给满维度索引**（`get(row, col)`），只给一个索引会抛「索引维度不匹配」→ 比较元素统一用 `data()[i]`
+- **前向绝不能偷偷改状态**——MoE 的均衡偏置若在前向里更新，模型就不是纯函数：贪心解码会不确定（两次同输入输出不同），**增量解码也不再等于全量解码**（增量路径前向次数更多、偏置被更新更多次）。均衡偏置的更新必须放在**训练循环**里，推理路径用 `forward(x, false)`
+- **标准 BPE 的合并顺序是「rank 最小优先」**——不是「最靠左的可合并对」。rank 来自 tokenizer.json 的 merges 数组顺序
+- **合并出来的 token 要沿合并规则递归展开回字节**才能解码，否则 encode/decode 不可逆
+- **BPE 训练必须在语料上应用合并**——只统计不应用，第二轮统计的还是原始字节对，永远学不到多字节 token
 - **均衡收敛类测试不能用随机输入**——`sum(x)` 符号随机翻转会让「专家优势方向」随机变，多轮负载正负相抵，看起来像 bias 不收敛（是测试设计问题不是实现问题）→ 用 `Tensor.ones()` 固定符号
 
 ### 续跑流程
