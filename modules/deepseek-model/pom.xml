@@ -16,6 +16,21 @@
 
   <dependencies>
     <dependency>
+      <groupId>io.github.flyfire1987</groupId>
+      <artifactId>deepseek-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.flyfire1987</groupId>
+      <artifactId>deepseek-attention</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.flyfire1987</groupId>
+      <artifactId>deepseek-moe</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
     </dependency>

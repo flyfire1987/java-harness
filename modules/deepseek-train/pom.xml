@@ -16,6 +16,11 @@
 
   <dependencies>
     <dependency>
+      <groupId>io.github.flyfire1987</groupId>
+      <artifactId>deepseek-model</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
     </dependency>

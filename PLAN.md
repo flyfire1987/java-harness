@@ -107,10 +107,27 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 
 | 项 | 值 |
 |---|---|
-| **NEXT** | `Phase 1` |
-| **当前 commit** | `（待提交）` |
-| **已完成 Phase** | Phase 0 |
+| **NEXT** | `Phase 3` |
+| **当前 commit** | `（本次提交后回填）` |
+| **已完成 Phase** | Phase 0, 1, 2 |
 | **阻塞** | 无 |
+| **GitHub** | https://github.com/flyfire1987/java-harness |
+| **推送通道** | `git push` 在本机会超时挂起，**必须用** `python3 scripts/push_via_api.py` |
+| **测试现状** | core 26 + attention 14 + harness 11 = 51 全绿 |
+
+### 已完成里程碑
+
+- **Phase 1** — deepseek-core：`Tensor` / `Shape` / `MatMul`(朴素+分块+批量) / `Ops`(广播+softmax+layernorm+silu+gelu) / `RMSNorm` / `RotaryEmbedding` / `Linear` / `Embedding` / `KvCache`
+- **Phase 2** — deepseek-attention：`MlaConfig`（对齐官方 config.json）/ `MlaCache`（只存 latent+ropeK）/ `LatentAttention`（decoupled RoPE、因果 mask、增量推理、Absorb 模式）
+- 关键验证：**因果性**（改未来 token 不影响过去输出）、**增量缓存 == 全量计算**、**MLA 缓存 576 vs MHA 32768（约 57 倍压缩）**
+- 顺手修掉的真实 bug：`sliceHeads` 漏了头内偏移；`Tensor.ones/of` 缺重载；模块 pom 依赖被模板函数吞掉
+
+### 踩坑记录
+
+- **git push 通道在本机不可用**（`github.com` 的 git 协议会超时挂起），只有 `api.github.com` 的 HTTPS 稳定 → 已封装为 `scripts/push_via_api.py`（并发建 blob + 逐字节校验）
+- **空仓库不能用 Git Data API**（返回 409 Git Repository is empty），必须先用 Contents API 写一个文件把仓库点亮
+- **模块 pom 的依赖别用模板函数生成**——参数会被静默吞掉，编译期才发现
+- **`pkill -f` / `pgrep -f` 会匹配到执行命令的 shell 自身**，导致自杀式 SIGTERM → 一律用精确 PID
 
 ### 续跑流程
 1. 读本文件「进度状态」→ 拿到 `NEXT`

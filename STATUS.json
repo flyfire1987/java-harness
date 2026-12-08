@@ -1,20 +1,13 @@
-# 断点状态机（供定时任务读取）
-
-```json
 {
   "project": "deepseek-java",
   "repo": "/root/.openclaw/workspace/java-harness",
   "remote": "https://github.com/flyfire1987/java-harness.git",
-  "next_phase": "Phase 1",
-  "phase_index": 1,
+  "next_phase": "Phase 3",
+  "phase_index": 3,
   "total_phases": 8,
   "status": "in_progress",
-  "last_commit": null,
-  "updated": "2026-12-08T21:05:00+08:00"
+  "completed_phases": [0, 1, 2],
+  "tests": {"core": 26, "attention": 14, "harness": 11, "total": 51},
+  "push_command": "python3 scripts/push_via_api.py",
+  "updated": "2026-12-08T21:00:00+08:00"
 }
-```
-
-标记规则：
-- `status=in_progress` → 继续做
-- `status=done` → 全部完成，定时任务退出
-- `status=blocked` → 需要人工介入

@@ -44,6 +44,10 @@ public final class Tensor {
         return new Tensor(data, Shape.of(dims));
     }
 
+    public static Tensor of(float[] data, Shape shape) {
+        return new Tensor(data, shape);
+    }
+
     /** 标准正态初始化。默认 std=0.02，与 LLM 常用初始化一致。 */
     public static Tensor randn(Shape s, long seed) {
         return randn(s, seed, 0.02f);
