@@ -108,7 +108,7 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 | 项 | 值 |
 |---|---|
 | **NEXT** | `Phase 5` |
-| **当前 commit** | `（本次提交后回填）` |
+| **当前 commit** | `1c22949` (Phase 4) |
 | **已完成 Phase** | Phase 0, 1, 2, 3, 4 |
 | **阻塞** | 无 |
 | **GitHub** | https://github.com/flyfire1987/java-harness |
