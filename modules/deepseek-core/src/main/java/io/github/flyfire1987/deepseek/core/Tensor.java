@@ -36,6 +36,10 @@ public final class Tensor {
         return new Tensor(d, s);
     }
 
+    public static Tensor ones(int... dims) {
+        return ones(Shape.of(dims));
+    }
+
     public static Tensor of(float[] data, int... dims) {
         return new Tensor(data, Shape.of(dims));
     }

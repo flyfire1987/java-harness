@@ -6,6 +6,7 @@
   <parent>
     <groupId>io.github.flyfire1987</groupId>
     <artifactId>deepseek-java</artifactId>
+    <relativePath>../../pom.xml</relativePath>
     <version>0.1.0</version>
   </parent>
 

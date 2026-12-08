@@ -5,7 +5,8 @@
 
 为什么需要它：本机到 github.com 的 git 协议通道经常超时挂起，
 但 api.github.com 的 HTTPS 通道稳定。直接用 Git Data API
-（blobs -> tree -> commit -> ref）完成一次完整推送，并逐字节校验远端 blob SHA。
+（blobs -> tree -> commit -> ref）完成一次完整推送，
+并逐字节校验远端 blob SHA。
 
 用法：
     python3 scripts/push_via_api.py [--repo owner/name] [--dry-run]
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 DEFAULT_REPO = "flyfire1987/java-harness"
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,24 +44,31 @@ class Api:
         self.repo = repo
         self.token = token
 
-    def call(self, method, path, body=None):
+    def call(self, method, path, body=None, retries=3):
         url = "https://api.github.com/repos/%s%s" % (self.repo, path)
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(url, data=data, method=method, headers={
-            "Authorization": "Bearer " + self.token,
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-            "User-Agent": "deepseek-java-push",
-        })
-        try:
-            with urllib.request.urlopen(req, timeout=90) as r:
-                return json.loads(r.read().decode())
-        except urllib.error.HTTPError as e:
-            body_txt = e.read().decode()[:400]
-            raise RuntimeError("HTTP %s %s %s" % (e.code, path, body_txt))
-        except Exception as e:
-            raise RuntimeError("ERR %s %s" % (path, e))
-
+        last = None
+        for attempt in range(retries):
+            req = urllib.request.Request(url, data=data, method=method, headers={
+                "Authorization": "Bearer " + self.token,
+                "Accept": "application/vnd.github+json",
+                "Content-Type": "application/json",
+                "User-Agent": "deepseek-java-push",
+            })
+            try:
+                with urllib.request.urlopen(req, timeout=90) as r:
+                    return json.loads(r.read().decode())
+            except urllib.error.HTTPError as e:
+                body_txt = e.read().decode()[:400]
+                last = "HTTP %s %s %s" % (e.code, path, body_txt)
+                if e.code not in (403, 429, 500, 502, 503, 504):
+                    break
+            except Exception as e:
+                last = "ERR %s %s" % (path, e)
+            if attempt < retries - 1:
+                import time
+                time.sleep(1.5 * (attempt + 1))
+        raise RuntimeError(last)
 
 
 def contents_put(api, path, content_bytes, message, branch="main"):
@@ -118,15 +127,21 @@ def main():
         base_tree = api.call("GET", "/git/commits/" + base_commit)["tree"]["sha"]
         print("remote main (after seed):", base_commit)
 
-    # 2) 每个文件建 blob
+    # 2) 每个文件建 blob（并发）
     blobs = {}
-    for path in files:
+
+    def make_blob(path):
         content = open(os.path.join(root, path), "rb").read()
         b = api.call("POST", "/git/blobs", {
             "content": base64.b64encode(content).decode(),
             "encoding": "base64",
         })
-        blobs[path] = b["sha"]
+        return path, b["sha"]
+
+    workers = min(8, max(1, len(files)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for path, sha in pool.map(make_blob, files):
+            blobs[path] = sha
     print("blobs created: %d" % len(blobs))
 
     # 3) 新 tree
@@ -143,11 +158,9 @@ def main():
     msg = git_out(root, "log", "-1", "--pretty=%s").strip() or "update"
     body = git_out(root, "log", "-1", "--pretty=%b").strip()
     parents = [base_commit] if base_commit else []
-    payload = {'message': msg}
+    payload = {"message": msg, "tree": tree["sha"], "parents": parents}
     if body:
         payload["message"] = msg + "\n\n" + body
-    payload["tree"] = tree["sha"]
-    payload["parents"] = parents
     commit = api.call("POST", "/git/commits", payload)
     print("new commit:", commit["sha"])
 
