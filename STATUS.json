@@ -2,10 +2,10 @@
   "project": "deepseek-java",
   "repo": "/root/.openclaw/workspace/java-harness",
   "remote": "https://github.com/flyfire1987/java-harness.git",
-  "next_phase": "Phase 8",
-  "phase_index": 8,
+  "next_phase": "DONE",
+  "phase_index": 9,
   "total_phases": 9,
-  "status": "in_progress",
+  "status": "done",
   "completed_phases": [
     0,
     1,
@@ -14,7 +14,8 @@
     4,
     5,
     6,
-    7
+    7,
+    8
   ],
   "tests": {
     "core": 26,
@@ -26,10 +27,11 @@
     "total": 133
   },
   "examples": 6,
+  "docs": 11,
   "push_command": "python3 scripts/push_via_api.py",
   "verify_command": "bash scripts/verify.sh",
-  "updated": "2026-12-13T10:58:00+08:00",
-  "docs": [
+  "updated": "2026-12-13T11:05:00+08:00",
+  "docs_files": [
     "README.md",
     "docs/01-architecture.md",
     "docs/02-mla.md",
@@ -46,6 +48,15 @@
     "phase1": "de3c20d5beee9d63bcb8a09d1dc9b8f27b77f306",
     "phase2": "8aa31e16ee4494fc9dd484ca7e49fcea530cc174",
     "phase3_5": "5ca230ce01320c16436e4f584c1aec58372f8665",
-    "phase6": "bd325fbe1e4a8be5e9965b80362d3c86ece6b507"
+    "phase6": "bd325fbe1e4a8be5e9965b80362d3c86ece6b507",
+    "phase7": "79974c0326c969a3b5bbd36684cd1ccb9bf6fe52"
+  },
+  "portal": {
+    "repo": "flyfire1987/english-quiz",
+    "private": true,
+    "remote_main": "4776f3aba80728b4b606ce820502088a06812760",
+    "portal_html_blob": "95e0c0e92136eb764560aa7aa497493646a7fa7b",
+    "live_url": "http://106.54.216.226/",
+    "acceptance": "desktop 1280x900 + mobile 390x844, 18/18 passed"
   }
 }

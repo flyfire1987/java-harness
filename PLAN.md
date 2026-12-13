@@ -95,10 +95,10 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 - `.github/ISSUE_TEMPLATE/` `CONTRIBUTING.md` `LICENSE` `CODE_OF_CONDUCT.md`
 - `scripts/verify.sh` — 一键全量验证
 
-### Phase 8 · 门户与发布
+### Phase 8 · 门户与发布 ✅ 已完成
 - `english-quiz/templates/portal.html` 「学习」tab 新增「DeepSeek Java」卡片 → 跳 GitHub 仓库
-- 重启 english-quiz，浏览器验收（桌面 + 390px 移动端无溢出）
-- 推送 GitHub，远端 SHA 与本地逐字节核对
+- 重启 english-quiz，浏览器验收（桌面 + 390px 移动端无溢出）→ 18/18 通过
+- 推送 GitHub，远端 SHA 与本地逐字节核对 → blob `95e0c0e9` 一致
 - `memory/` 写归档
 
 ---
@@ -107,15 +107,17 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 
 | 项 | 值 |
 |---|---|
-| **NEXT** | `Phase 8` |
-| **当前 commit** | `ad148e3` (Phase 7) |
-| **已完成 Phase** | Phase 0, 1, 2, 3, 4, 5, 6, 7 |
+| **NEXT** | `DONE` |
+| **当前 commit** | 见 git log（Phase 8 已完成） |
+| **已完成 Phase** | Phase 0, 1, 2, 3, 4, 5, 6, 7, 8 |
 | **阻塞** | 无 |
 | **GitHub** | https://github.com/flyfire1987/java-harness |
 | **推送通道** | `git push` 在本机会超时挂起，**必须用** `python3 scripts/push_via_api.py` |
 | **测试现状** | core 26 + attention 14 + moe 24 + model 31 + train 27 + harness 11 = **133 全绿** |
 
 ### 已完成里程碑
+
+- **Phase 8** — 门户与发布：门户「学习」tab 的「DeepSeek Java」卡片（`english-quiz` 私有仓库，远端 `main` = `4776f3ab`，`templates/portal.html` blob = `95e0c0e9`）→ 跳转 `https://github.com/flyfire1987/java-harness`。桌面（1280×900）与移动端（390×844）浏览器验收 **18/18 全通过**（卡片存在、href 正确、标题/描述正确、无横向溢出、无 JS 错误）。`memory/` 已写归档。
 
 - **Phase 6** — 文档与示例：8 篇文档（`README.md` + `docs/01`~`docs/07`）+ 6 个可运行 example（`examples/Example01`~`06`）。原 `README.md`（agent harness 手册）整体迁入 `docs/07-harness.md`，并同步了模块化后的路径
 - **Phase 7** — 工程化：`.github/workflows/ci.yml`（JDK 17/21 矩阵 + 零依赖 job）+ `LICENSE`(MIT) + `CONTRIBUTING.md` + `CODE_OF_CONDUCT.md` + Issue/PR 模板 + `scripts/verify.sh`（一键全量验证，含零第三方依赖静态检查）
