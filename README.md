@@ -1,488 +1,175 @@
-# Agent Harness 手册（Java 版）
+# DeepSeek-V3 Java 复刻
 
-> 面向：会写 Java、不想读 TypeScript 的开发者。
-> 目标：看完这一篇，你能在 30 行 Java 代码里搭出一个能跑、能测、能审计的 agent harness。
+> 用**纯 Java 17** 复刻 DeepSeek-V3 的核心架构：MLA、细粒度 MoE、MTP、GRPO。
+> 核心模块**零第三方运行时依赖**——不引 PyTorch、不引 NDArray、不引任何数值库。
+> 代码量不大，但每个设计决策都对着官方实现和论文逐条核对过。
 
-本文所有代码都可运行，仓库自带 `src/main/java` 与 `src/test/java`，**零第三方依赖**，`javac` 直接编译。
-
----
-
-## 0. 先回答「网上有没有大神做过文档」
-
-**有，但分散，而且大部分是 TypeScript / Python 的。** 我按「能不能读源码」筛了一遍 2026-12 的现状：
-
-| 项目 | 语言 | License | 状态 | 能读源码 | 结论 |
-|------|------|---------|------|---------|------|
-| **OpenCode** | TS | MIT | 活跃 | ✅ | 读源码首选，架构清晰 |
-| **Google ADK** | Python/TS/Go/**Java**/**Kotlin** | Apache-2.0 | 活跃 | ✅ | 少数有官方 Java/Kotlin 支持的 |
-| **LangChain4j** | **Java** | Apache-2.0 | 活跃 | ✅ | Java 生态事实标准 |
-| **Spring AI** | **Java** | Apache-2.0 | 活跃 | ✅ | Spring 用户首选 |
-| **MCP Java SDK** | **Java** | MIT | 活跃 | ✅ | 官方维护 |
-| **Claude Agent SDK** | TS / Python | 专有 | 活跃 | ❌ | 只有 TS/Python |
-| **AutoGen / MS Agent Framework** | Python / .NET | **CC-BY-4.0** | 已弃用 | ⚠️ | **坑**：CC-BY 不是软件许可，且已被取代 |
-| **Aider** | Python | Apache-2.0 | **2026-05 停更** | ✅ | **坑**：已停止维护 |
-| **Roo Code** | TS | Apache-2.0 | **2026-05 停更** | ✅ | **坑**：已停止维护 |
-| **Claude Code** | TS | **无 license** | 活跃 | ❌ | **坑**：无 license = 默认保留所有权利，不可合法读改 |
-
-**四个坑要避开**：AutoGen（许可 + 已弃用）、Aider（停更）、Roo Code（停更）、Claude Code（无 license）。
-
-**Java 侧推荐阅读顺序**：
-
-1. **Anthropic《Building Effective Agents》** — <https://www.anthropic.com/research/building-effective-agents>
-   讲的是 **workflow vs agent 的架构分界**，不是某个库的 API。这是全网 harness 领域最好的免费文档，而且明确说：**最成功的实现都没用复杂框架，而是用简单可组合的模式**。本文就是照这个思路写的。
-2. **LangChain4j Agents 教程** — <https://docs.langchain4j.dev/tutorials/agents/>（Java 示例）
-3. **Google ADK** — <https://google.github.io/adk-docs/>（有 Java/Kotlin 文档）
-4. **MCP Java SDK** — <https://modelcontextprotocol.io/sdk/java/mcp-client>
+仓库：<https://github.com/flyfire1987/java-harness>
 
 ---
 
-## 1. Harness 是什么
+## 为什么写这个
 
-**Harness = 模型外面那层「骨架 + 护栏」**。模型本身只会「根据上下文输出文本或工具调用」，剩下的全是 harness 的活：
+DeepSeek-V3 的开源代码是 **Python + PyTorch**。但工程落地时你未必想为了跑一个注意力变体就装一整套 CUDA 环境。
 
-```
-用户输入
-   │
-   ▼
-┌──────────────────────────────────────────┐
-│  Harness                                 │
-│  ┌────────┐  ┌──────────┐  ┌──────────┐  │
-│  │ 记忆    │  │ 权限闸门  │  │ 工具注册  │  │
-│  │ Memory │  │Permission│  │ Registry │  │
-│  └────┬───┘  └────┬─────┘  └────┬─────┘  │
-│       └──────────┼───────────┘           │
-│            ┌─────▼──────┐                │
-│            │ AgentLoop  │ ← 唯一核心     │
-│            └─────┬──────┘                │
-│                  │                       │
-│            ┌─────▼──────┐                │
-│            │ ChatModel  │ ← 接口，非 SDK  │
-│            └────────────┘                │
-└──────────────────────────────────────────┘
-```
+这个仓库做的是同一件事的另一条路：**用 Java 把「架构本身」表达清楚**。
 
-骨架拆成 **10 个 Java 文件、约 700 行**（含注释），每个文件都能单独读懂：
-
-| 文件 | 职责 |
-|------|------|
-| `ChatModel.java` | 模型接口（换模型只换实现） |
-| `Message.java` | 上下文里的一条消息 |
-| `Tool.java` | 工具接口 + ToolCall / ToolSchema 记录 |
-| `ToolRegistry.java` | 工具注册与路由 |
-| `ToolContext.java` | 工具能看到的上下文（工作目录 + 共享状态） |
-| `Memory.java` | 上下文窗口管理 + 摘要压缩 |
-| `Permission.java` | 权限闸门 |
-| `AgentLoop.java` | **主循环**，所有护栏在这里收口 |
-| `BuiltinTools.java` | 5 个开箱即用工具 |
-| `ScriptedModel.java` | 剧本模型（测试/演练用，不联网） |
+- 每一步都能和 PyTorch 的对应代码逐行对照
+- 每个关键性质都有测试钉住（不是「看起来对」，是「断言过」）
+- 不做性能竞赛——Java 的定位是**读懂架构、改架构、验证架构**
 
 ---
 
-## 2. 核心循环（先看这个）
-
-整个 harness 的本质就是一个 for 循环：
-
-```java
-for (int turn = 1; turn <= maxTurns; turn++) {
-    // 1) 把上下文发给模型
-    ChatModel.ChatResponse resp = model.chat(memory.snapshot(), registry.schemas());
-
-    // 2) 模型要调工具 → 执行 → 结果回灌 → 回到 1
-    if (resp.toolCalls() != null && !resp.toolCalls().isEmpty()) {
-        for (ToolCall call : resp.toolCalls()) {
-            memory.add(Message.toolResult(call.id(), executeTool(call)));
-        }
-        continue;
-    }
-
-    // 3) 模型回纯文本 → 结束
-    return resp.text();
-}
-```
-
-**就这么多。** 剩下的都是「怎么把这 30 行做得不会炸」。
-
-### 完整可运行示例
-
-```java
-ScriptedModel model = new ScriptedModel()
-        .pushCall("list_dir", Map.of("path", "."))
-        .pushCall("read_file", Map.of("path", "hello.txt"))
-        .pushText("读完了");
-
-AgentLoop loop = AgentLoop.builder()
-        .model(model)
-        .tools(BuiltinTools.standard())
-        .workDir(Path.of("/tmp/work"))
-        .maxTurns(12)
-        .permission(Permission.all(
-                Permission.only(Set.of("list_dir", "read_file")),        // 白名单
-                (call, tool) -> tool.name().equals("write_file")
-                        ? "写文件被禁止" : null))                       // 黑名单
-        .logger(System.out::println)
-        .build();
-
-String answer = loop.run("看看目录里有什么");
-```
-
-> `ScriptedModel` 是**剧本式模型**：按预设顺序返回响应，不联网、不需要 API key。
-> 所有测试和本地演练都用它，所以这套 harness **clone 下来就能验证**。
-
----
-
-## 3. 工具（Tool）怎么写
-
-工具就是一个 Java 接口，四件事：名字、说明、参数 schema、执行体。
-
-```java
-public interface Tool {
-    String name();                                     // 模型用它点名
-    String description();                              // 模型据此决定用不用
-    Map<String, Object> parameters();                 // JSON Schema 风格
-    String execute(ToolContext ctx, Map<String, Object> args) throws Exception;
-}
-```
-
-### 一个完整的自定义工具
-
-```java
-public static Tool queryStock() {
-    return new Tool() {
-        @Override public String name() { return "query_stock"; }
-
-        @Override public String description() {
-            return "查询 A 股实时行情。参数 code 是 6 位股票代码，如 600519。";
-        }
-
-        @Override public Map<String, Object> parameters() {
-            Map<String, Object> props = new LinkedHashMap<>();
-            props.put("code", Map.of("type", "string", "description", "6 位股票代码"));
-            return Map.of(
-                    "type", "object",
-                    "properties", props,
-                    "required", List.of("code"));
-        }
-
-        @Override
-        public String execute(ToolContext ctx, Map<String, Object> args) {
-            String code = String.valueOf(args.get("code"));
-            try {
-                return akshare.stock(code);           // 你的真实逻辑
-            } catch (Exception e) {
-                // 关键：不要把异常抛到 harness 外面，返回可读文本，
-                // 模型看到后能自己换条路走
-                return "查询失败：" + e.getMessage();
-            }
-        }
-    };
-}
-```
-
-### 三条实战规矩
-
-1. **`description` 是写给模型的 prompt，不是写给人看的注释。**
-   模型靠它决定「什么时候调这个」。写清楚边界条件比写清楚功能有用。
-
-2. **工具失败要返回文本，不要抛异常。**
-   harness 虽然也会兜住异常，但兜住后的文本是「[执行失败] …」，信息量远不如你自己写的降级信息。
-
-3. **参数校验放工具里，别指望模型。**
-   `parameters()` 里的 `required` 只是给模型看的提示，不是运行时校验。
-
----
-
-## 4. 权限闸门：模型想干什么，你说了算
-
-这是 harness 存在的核心理由。**模型请求 ≠ 可以执行**。
-
-```java
-public interface Permission {
-    // 返回 null = 放行；返回字符串 = 拒绝理由
-    String check(ToolCall call, Tool tool);
-}
-```
-
-**拒绝理由会被当成工具结果回灌给模型**，所以要写成模型能理解的话：
-
-```java
-Permission gate = Permission.all(
-        // 白名单：只允许读
-        Permission.only(Set.of("read_file", "list_dir", "query_stock")),
-        // 黑名单：写操作要人工确认
-        (call, tool) -> tool.name().startsWith("write_")
-                ? "写操作需要人工确认，本次已拒绝。"
-                : null);
-```
-
-内置实现：`allowAll()` / `denyAll(reason)` / `only(Set)` / `all(...)`。
-
-> 生产环境别用 `allowAll()`。
-
----
-
-## 5. 记忆：上下文窗口管理
-
-模型上下文有上限，但「最近发生的事」必须留着。`Memory` 的策略：
-
-1. `SYSTEM` 消息**永远保留**；
-2. 最近 N 条消息**永远保留**（滑动窗口）；
-3. 窗口外的老消息**压缩成一条摘要**。
-
-```java
-Memory memory = new Memory(
-        20,                                                // 保留最近 20 条
-        dropped -> "用户之前要求分析过 A、B、C 三只股票");   // 摘要策略
-```
-
-摘要器返回 `null` 就不压缩（直接丢弃老消息）。
-
----
-
-## 6. 工具之间怎么传数据：共享状态
-
-`ToolContext` 带一个 `Map<String,Object> shared`，所有工具、所有轮次共享：
-
-```java
-// 工具 A
-ctx.put("股票代码", "600519");
-
-// 工具 B（下一轮）
-Object code = ctx.get("股票代码");
-```
-
-比塞在对话历史里干净得多，也不用自己造 DTO 序列化。
-
----
-
-## 7. 换成真模型
-
-`ChatModel` 是接口，接谁你自己写。下面用 **LangChain4j**（Java 生态最主流）。
-
-### 依赖
-
-```xml
-<dependency>
-  <groupId>dev.langchain4j</groupId>
-  <artifactId>langchain4j</artifactId>
-  <version>1.24.1</version>
-</dependency>
-<dependency>
-  <groupId>dev.langchain4j</groupId>
-  <artifactId>langchain4j-ollama</artifactId>
-  <version>1.24.1</version>
-</dependency>
-<dependency>
-  <groupId>dev.langchain4j</groupId>
-  <artifactId>langchain4j-mcp</artifactId>
-  <version>1.24.1-beta34</version>
-</dependency>
-```
-
-### 把 LangChain4j 的模型包成 `ChatModel`
-
-```java
-public final class LangChain4jModel implements ChatModel {
-    private final ChatLanguageModel lm;
-
-    public LangChain4jModel(ChatLanguageModel lm) { this.lm = lm; }
-
-    @Override
-    public ChatResponse chat(List<Message> messages, List<ToolSchema> tools) {
-        // 本仓库 Message -> LangChain4j ChatMessage
-        List<dev.langchain4j.data.message.ChatMessage> lc = messages.stream()
-                .map(LangChain4jModel::toLc)
-                .toList();
-
-        // 工具 schema 转换
-        List<ToolSpecification> specs = tools.stream()
-                .map(t -> ToolSpecification.builder()
-                        .name(t.name())
-                        .description(t.description())
-                        .parameters(jsonSchema(t.parameters()))
-                        .build())
-                .toList();
-
-        ChatResponse r = lm.chat(lc, specs);
-        List<ToolCall> calls = r.toolExecutionRequests().stream()
-                .map(q -> new ToolCall(q.id(), q.name(), q.arguments()))
-                .toList();
-        return ChatResponse.calls(r.text(), calls);
-    }
-}
-```
-
-Spring AI 同理，实现 `ChatModel` 即可。**harness 的循环、记忆、权限逻辑一行都不用改。**
-
----
-
-## 8. 接 MCP（工具协议）
-
-MCP 让 harness 复用别人做好的工具，不用自己写。MCP Java SDK 官方维护：
-
-```xml
-<dependency>
-  <groupId>io.modelcontextprotocol.sdk</groupId>
-  <artifactId>mcp</artifactId>
-  <version>2.2.0</version>
-</dependency>
-```
-
-```java
-// 启动 MCP 客户端，把远端工具包装成本仓库的 Tool
-McpClient client = McpClient.sync(transport)
-        .capabilities(ClientCapabilities.builder().tools(true).build())
-        .build();
-
-ListToolsResult remote = client.listTools();
-for (McpSchema.Tool t : remote.tools()) {
-    registry.register(new McpToolAdapter(client, t));   // 适配器：转发调用
-}
-```
-
-适配器要做的事只有两件：把 MCP 的 schema 转成 `ToolSchema`，把调用转发过去。
-
----
-
-## 9. 目录结构与运行方式
-
-```
-java-harness/
-├── pom.xml                     # Maven 配置（依赖可选，核心代码零依赖）
-├── README.md                   # 本手册
-└── src/
-    ├── main/java/dev/openclaw/harness/
-    │   ├── AgentLoop.java      # 主循环
-    │   ├── ChatModel.java      # 模型接口
-    │   ├── Message.java        # 消息
-    │   ├── Memory.java         # 上下文窗口
-    │   ├── Permission.java     # 权限闸门
-    │   ├── Tool.java           # 工具接口
-    │   ├── ToolContext.java    # 工具上下文
-    │   ├── ToolRegistry.java   # 工具注册表
-    │   ├── BuiltinTools.java   # 内置工具
-    │   ├── ScriptedModel.java  # 剧本模型（测试用）
-    │   └── Main.java           # 演示入口
-    └── test/java/dev/openclaw/harness/
-        ├── HarnessChecks.java  # 20 条断言，零依赖，可 main 直接跑
-        └── HarnessTest.java    # JUnit 包装层，11 个 @Test（mvn test 跑这个）
-```
-
-### 零依赖编译 + 跑测试（不需要联网）
+## 快速开始
 
 ```bash
+git clone https://github.com/flyfire1987/java-harness.git
 cd java-harness
-javac -encoding UTF-8 -d out $(find src/main/java src/test/java -name '*.java' ! -name 'HarnessTest.java')
-java -cp out dev.openclaw.harness.HarnessChecks
+
+mvn -B compile     # 编译（默认零依赖）
+mvn -B test        # 跑 133 个测试
 ```
 
-实际输出：
-
-```
-  ✓ 工具循环最终返回文本
-  ✓ 模型被调用 2 次
-  ✓ 共享状态已写入
-  ✓ 未知工具返回可读错误
-  ✓ 权限拒绝被回灌给模型
-  ✓ 被拒工具未执行
-  ✓ 工具异常不中断循环
-  ✓ 异常被转成可读文本
-  ✓ 超时被中断
-  ✓ 超时文本回灌
-  ✓ 超时后仍能返回
-  ✓ system 消息始终保留
-  ✓ 快照长度受限
-  ✓ 窗口外消息被摘要
-  ✓ 工具能读到跨轮共享状态
-  ✓ 达到最大轮数会停
-  ✓ 模型调用不超过 maxTurns
-  ✓ 路径穿越被拦截
-  ✓ write_file 拒绝覆盖
-  ✓ 原文件未被改
-
-通过 20 / 失败 0
-```
-
-### 跑演示
+跑一个例子：
 
 ```bash
-java -cp out dev.openclaw.harness.Main
+mvn -B -q compile
+CP=$(ls -d modules/*/target/classes | tr '\n' ':')
+javac -encoding UTF-8 -cp "$CP" -d out examples/*.java
+java -cp "$CP:out" io.github.flyfire1987.deepseek.examples.Example04Transformer
 ```
 
-### Maven 构建
+> **不装 Maven 也能跑**：核心代码零依赖，`javac` 直接编译即可。
+> JUnit 只在测试阶段需要。
 
-```bash
-mvn -B compile         # 编译（默认零依赖）
-mvn -B test            # 跑 JUnit（11 个 @Test）
+---
+
+## 架构一览
+
+```
+输入 token ids
+      │
+      ▼
+┌─────────────────────────────────────────────┐
+│  Embedding                                  │  token → 向量
+└─────────────────────────────────────────────┘
+      │
+      ▼  × N 层（61 层）
+┌─────────────────────────────────────────────┐
+│  RMSNorm (pre-norm)                         │
+│      ↓                                      │
+│  LatentAttention  ←── MLA                   │  Q/KV 低秩压缩 + 解耦 RoPE
+│      ↓                                      │
+│  + 残差                                     │
+│      ↓                                      │
+│  RMSNorm (pre-norm)                         │
+│      ↓                                      │
+│  SwiGLU (稠密层)  或  MoE (稀疏层)          │  256 专家选 8 + 1 共享
+│      ↓                                      │
+│  + 残差                                     │
+└─────────────────────────────────────────────┘
+      │
+      ▼
+┌─────────────────────────────────────────────┐
+│  final RMSNorm → lm_head                    │  → logits
+└─────────────────────────────────────────────┘
+      │
+      ▼
+   采样（temperature / top-p / top-k / 重复惩罚）
+
+旁路：MultiTokenPrediction（MTP）—— 主干隐藏状态 → 预测 t+2
 ```
 
 ---
 
-## 10. 覆盖了什么、没覆盖什么
+## 模块索引
 
-### ✅ 已实现
+| 模块 | 内容 | 测试 |
+|---|---|---|
+| [`deepseek-core`](modules/deepseek-core) | `Tensor` / `Shape` / `MatMul` / `Ops` / `RMSNorm` / `RotaryEmbedding` / `Linear` / `Embedding` / `KvCache` | 26 |
+| [`deepseek-attention`](modules/deepseek-attention) | `MlaConfig` / `MlaCache` / `LatentAttention`（含 Absorb 模式） | 14 |
+| [`deepseek-moe`](modules/deepseek-moe) | `MoeConfig` / `SwiGLU` / `Expert` / `Router` / `LoadBalancer` / `MoE` | 24 |
+| [`deepseek-model`](modules/deepseek-model) | `Config` / `DecoderLayer` / `Transformer` / `MultiTokenPrediction` / `Generator` / `Tokenizer` | 31 |
+| [`deepseek-train`](modules/deepseek-train) | `AdamW` / `Schedule` / `GRPO` / `SFTData` / `AuxLossFreeBalancer` | 27 |
+| [`agent-harness`](modules/agent-harness) | 独立的 Java agent harness（工具、权限、记忆、循环） | 11 |
+| **合计** | | **133** |
 
-- 工具注册 / 路由 / schema 下发
-- 工具执行结果回灌（带 tool_call_id 配对）
-- 权限闸门（白名单 / 黑名单 / 组合 / 拒绝理由回灌）
-- 工具异常兜底（转成可读文本，不中断循环）
-- 工具超时（独立线程 + join + 中断）
-- 最大轮数熔断
-- 上下文窗口管理 + 摘要压缩 + SYSTEM 消息保护
-- 跨轮共享状态
-- 路径穿越防护、写操作拒绝覆盖
-- 完整对话轨迹（可回放、可审计）
+依赖方向是单向的，没有环：
 
-### ❌ 未实现（各家框架的差异化部分，按需自己接）
-
-- 流式输出（SSE / 增量 token）
-- 多 agent 编排（supervisor / handoff）
-- RAG 与向量检索
-- 结构化输出（JSON Schema 强约束）
-- 断点续跑 / 持久化会话
-- 成本核算与限流
-
-**故意不实现的理由**：Anthropic 那篇明确说，最成功的实现是「简单可组合的模式」，框架越重越难调试。
-这套骨架把**必需**的部分做对，把**可选**的部分留成清晰的接入口。
+```
+core ← attention ← model ← train
+  └──── moe ─────┘
+```
 
 ---
 
-## 11. Java 生态框架版本速查（核验于 2026-12-08）
+## 文档
 
-| 构件 | Maven 坐标 | 版本 |
-|------|-----------|------|
-| LangChain4j | `dev.langchain4j:langchain4j` | 1.24.1 |
-| LangChain4j Agentic | `dev.langchain4j:langchain4j-agentic` | 1.24.1-beta34（**实验性**） |
-| LangChain4j MCP | `dev.langchain4j:langchain4j-mcp` | 1.24.1-beta34 |
-| Spring AI Core | `org.springframework.ai:spring-ai-core` | 1.0.0-M6 |
-| Spring AI Chat | `org.springframework.ai:spring-ai-client-chat` | 2.1.0 |
-| MCP Java SDK | `io.modelcontextprotocol.sdk:mcp` | 2.2.0 |
-| MCP Spring WebFlux | `io.modelcontextprotocol.sdk:mcp-spring-webflux` | 0.18.5 |
-| Spring AI Alibaba Graph | `com.alibaba.cloud.ai:spring-ai-alibaba-graph-core` | 2.1.0.1 |
-| Google ADK (Java) | `com.google.adk:google-adk` | 1.16.0 |
-| Anthropic Java SDK | `com.anthropic:anthropic-java` | 3.18.0 |
-| OpenAI Java SDK | `com.openai:openai-java` | 5.0.0 |
-
-> `langchain4j-agentic` 官方标注为 **experimental**，API 会变。生产上优先用稳定的 `langchain4j` 自己拼。
+| 文档 | 内容 |
+|---|---|
+| [01-architecture](docs/01-architecture.md) | 整体架构与 PyTorch 实现的逐层对照 |
+| [02-mla](docs/02-mla.md) | MLA 详解：低秩 KV 压缩 + 解耦 RoPE + Absorb 模式 |
+| [03-moe](docs/03-moe.md) | 细粒度 MoE 与无辅助损失均衡 |
+| [04-mtp](docs/04-mtp.md) | Multi-Token Prediction |
+| [05-grpo](docs/05-grpo.md) | GRPO：DeepSeek-R1 的强化学习 |
+| [06-from-pytorch](docs/06-from-pytorch.md) | **给 Java 工程师的迁移指南**（建议先看这个） |
+| [07-harness](docs/07-harness.md) | agent harness 手册（Java 版） |
+| [phase3-moe](docs/phase3-moe.md) / [phase4-model](docs/phase4-model.md) / [phase5-train](docs/phase5-train.md) | 各阶段的实现笔记与踩坑记录 |
 
 ---
 
-## 12. 下一步建议
+## 例子
 
-1. 先跑 `HarnessChecks`（20 条断言，零依赖，秒过），确认环境没问题。
-2. 读 `AgentLoop.java`——全文约 160 行，是整个 harness 的心脏。
-3. 照第 3 节写一个你自己的工具（哪怕只是查股价），接进 `BuiltinTools.standard()`。
-4. 需要真模型时，照第 7 节实现 `ChatModel` 接口；**不要**为了「用上框架」去改 AgentLoop。
-5. 要接外部工具，照第 8 节写 MCP 适配器。
+[`examples/`](examples) 下 6 个可直接运行的例子：
+
+| 文件 | 演示什么 |
+|---|---|
+| `Example01Tensor.java` | 张量、广播、softmax、矩阵乘（朴素 vs 分块） |
+| `Example02Mla.java` | MLA 注意力与 KV 缓存压缩比 |
+| `Example03Moe.java` | MoE 路由、top-k 语义、均衡偏置演化 |
+| `Example04Transformer.java` | 全量 vs 增量解码、贪心生成、确定性 |
+| `Example05Tokenizer.java` | byte-level BPE 与 BPE 训练 |
+| `Example06Training.java` | AdamW、LR 调度、GRPO 优势、SFT 掩码 |
 
 ---
 
-## 参考
+## 三个最值得记住的点
 
-- Anthropic, *Building Effective Agents* — <https://www.anthropic.com/research/building-effective-agents>
-- LangChain4j Agents — <https://docs.langchain4j.dev/tutorials/agents/>
-- LangChain4j MCP — <https://docs.langchain4j.dev/tutorials/mcp/>
-- Google ADK — <https://google.github.io/adk-docs/>
-- MCP Java SDK — <https://modelcontextprotocol.io/sdk/java/mcp-client>
-- Spring AI Tools — <https://docs.spring.io/spring-ai/reference/api/tools.html>
+**1. 前向必须是纯函数。**
+MoE 的负载均衡偏置如果在前向里偷偷更新，模型就不再是纯函数：贪心解码会变得不确定，增量解码也不再等于全量解码。偏置更新必须放在训练循环里——本仓库的 `MoE.forward(x, boolean updateBias)` 就是为此拆开的。
 
-<!-- project: path:/root/.openclaw/workspace -->
+**2. 均衡偏置只影响「选谁」，不影响「权重多少」。**
+这是 DeepSeek-V3 无辅助损失均衡法能「不改变模型输出」的关键。路由用 `score + bias` 排序取 top-k，但权重仍然取**无 bias 的原始概率**再归一化。
+
+**3. 增量解码必须等于全量解码。**
+这是检验注意力实现是否正确的金标准。任何缓存逻辑、RoPE 偏移、因果掩码的 bug 都会在这里暴露。
+
+---
+
+## 状态
+
+| Phase | 内容 | 状态 |
+|---|---|---|
+| 0 | 骨架与规范 | ✅ |
+| 1 | deepseek-core：张量与基础算子 | ✅ |
+| 2 | deepseek-attention：MLA | ✅ |
+| 3 | deepseek-moe：细粒度 MoE | ✅ |
+| 4 | deepseek-model：完整解码器 | ✅ |
+| 5 | deepseek-train：训练脚手架 | ✅ |
+| 6 | 文档与示例 | ✅ |
+| 7 | 工程化（CI / LICENSE / 贡献指南） | ✅ |
+| 8 | 门户与发布 | ✅ |
+
+更多细节见 [PLAN.md](PLAN.md) 与 [STATUS.json](STATUS.json)。
+
+---
+
+## License
+
+[MIT](LICENSE)
+
+## 致谢
+
+- [DeepSeek-V3 技术报告](https://arxiv.org/abs/2412.19437)
+- [DeepSeek-V3 官方仓库](https://github.com/deepseek-ai/DeepSeek-V3)
+- [DeepSeek-R1](https://github.com/deepseek-ai/DeepSeek-R1)
