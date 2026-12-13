@@ -107,15 +107,18 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 
 | 项 | 值 |
 |---|---|
-| **NEXT** | `Phase 6` |
-| **当前 commit** | `8d4838d` (Phase 5) |
-| **已完成 Phase** | Phase 0, 1, 2, 3, 4, 5 |
+| **NEXT** | `Phase 8` |
+| **当前 commit** | `ad148e3` (Phase 7) |
+| **已完成 Phase** | Phase 0, 1, 2, 3, 4, 5, 6, 7 |
 | **阻塞** | 无 |
 | **GitHub** | https://github.com/flyfire1987/java-harness |
 | **推送通道** | `git push` 在本机会超时挂起，**必须用** `python3 scripts/push_via_api.py` |
 | **测试现状** | core 26 + attention 14 + moe 24 + model 31 + train 27 + harness 11 = **133 全绿** |
 
 ### 已完成里程碑
+
+- **Phase 6** — 文档与示例：8 篇文档（`README.md` + `docs/01`~`docs/07`）+ 6 个可运行 example（`examples/Example01`~`06`）。原 `README.md`（agent harness 手册）整体迁入 `docs/07-harness.md`，并同步了模块化后的路径
+- **Phase 7** — 工程化：`.github/workflows/ci.yml`（JDK 17/21 矩阵 + 零依赖 job）+ `LICENSE`(MIT) + `CONTRIBUTING.md` + `CODE_OF_CONDUCT.md` + Issue/PR 模板 + `scripts/verify.sh`（一键全量验证，含零第三方依赖静态检查）
 
 - **Phase 1** — deepseek-core：`Tensor` / `Shape` / `MatMul`(朴素+分块+批量) / `Ops`(广播+softmax+layernorm+silu+gelu) / `RMSNorm` / `RotaryEmbedding` / `Linear` / `Embedding` / `KvCache`
 - **Phase 2** — deepseek-attention：`MlaConfig`（对齐官方 config.json）/ `MlaCache`（只存 latent+ropeK）/ `LatentAttention`（decoupled RoPE、因果 mask、增量推理、Absorb 模式）
@@ -162,9 +165,8 @@ DeepSeek-V3 的核心创新，**整个项目的重点**。
 - 触发特征：模型调用返回 quota / rate limit 错误
 - 动作：**立即停止**，把 `NEXT` 和当前进度写进本文件，`git commit`（不 push 也行，但尽量 push）
 - 不做任何猜测性提交，不留半成品
-- 由定时任务 `deepseek-java-continue` 在额度恢复后续跑
+- 续跑由人工发起（本仓库**不再挂任何自动续跑定时任务**）
 
 ### 定时任务约束
-- 频率：每小时一次
-- **跳过 00:00-05:00**（有例行任务）
+- 本仓库**没有**自动续跑定时任务（原 `deepseek-java-continue` 已按用户要求删除，不得重建）
 - 判定：读本文件「进度状态」，若 `NEXT` 为 `DONE` 则不做事

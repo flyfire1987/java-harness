@@ -2,9 +2,9 @@
   "project": "deepseek-java",
   "repo": "/root/.openclaw/workspace/java-harness",
   "remote": "https://github.com/flyfire1987/java-harness.git",
-  "next_phase": "Phase 6",
-  "phase_index": 6,
-  "total_phases": 8,
+  "next_phase": "Phase 8",
+  "phase_index": 8,
+  "total_phases": 9,
   "status": "in_progress",
   "completed_phases": [
     0,
@@ -12,7 +12,9 @@
     2,
     3,
     4,
-    5
+    5,
+    6,
+    7
   ],
   "tests": {
     "core": 26,
@@ -23,11 +25,27 @@
     "harness": 11,
     "total": 133
   },
+  "examples": 6,
   "push_command": "python3 scripts/push_via_api.py",
-  "updated": "2026-12-09T06:10:00+08:00",
+  "verify_command": "bash scripts/verify.sh",
+  "updated": "2026-12-13T10:58:00+08:00",
   "docs": [
+    "README.md",
+    "docs/01-architecture.md",
+    "docs/02-mla.md",
+    "docs/03-moe.md",
+    "docs/04-mtp.md",
+    "docs/05-grpo.md",
+    "docs/06-from-pytorch.md",
+    "docs/07-harness.md",
     "docs/phase3-moe.md",
     "docs/phase4-model.md",
     "docs/phase5-train.md"
-  ]
+  ],
+  "remote_commits": {
+    "phase1": "de3c20d5beee9d63bcb8a09d1dc9b8f27b77f306",
+    "phase2": "8aa31e16ee4494fc9dd484ca7e49fcea530cc174",
+    "phase3_5": "5ca230ce01320c16436e4f584c1aec58372f8665",
+    "phase6": "bd325fbe1e4a8be5e9965b80362d3c86ece6b507"
+  }
 }
